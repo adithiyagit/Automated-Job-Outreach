@@ -356,7 +356,7 @@ def get_uncontacted_partners_with_emails(
 
     conn = get_connection(db_path)
     cur = conn.cursor()
-    # Only block re-contact if an application was sent TODAY (allows re-apply on new days)
+    # Only block re-contact if an application was sent TODAY (allows fresh dispatch each new day)
     query = """
         SELECT p.* FROM partners p
         WHERE p.contact_email IS NOT NULL 
@@ -371,7 +371,6 @@ def get_uncontacted_partners_with_emails(
           )
     """
     params = [f"{today_str}%", today_str]
-    params = []
     if country_filter and country_filter.lower() not in ("all", "global"):
         clean_cf = country_filter.lower().strip()
         if clean_cf in ("kerala", "kochi", "trivandrum", "calicut"):
