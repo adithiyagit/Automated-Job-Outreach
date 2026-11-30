@@ -351,19 +351,26 @@ def get_uncontacted_partners_with_emails(
     and whose domain hasn't received an application.
     Supports optional country filtering (e.g. 'India', 'United Arab Emirates').
     """
+    from datetime import date as _date
+    today_str = _date.today().isoformat()
+
     conn = get_connection(db_path)
     cur = conn.cursor()
+    # Only block re-contact if an application was sent TODAY (allows re-apply on new days)
     query = """
         SELECT p.* FROM partners p
         WHERE p.contact_email IS NOT NULL 
           AND p.contact_email != ''
-          AND p.status NOT IN ('applied', 'invalid_email')
+          AND p.status NOT IN ('invalid_email')
           AND p.email_status != 'invalid_email'
           AND NOT EXISTS (
               SELECT 1 FROM applications a 
-              WHERE a.domain = p.domain AND a.status = 'sent'
+              WHERE a.domain = p.domain 
+                AND a.status = 'sent'
+                AND (a.sent_at LIKE ? OR date(a.sent_at) = date(?))
           )
     """
+    params = [f"{today_str}%", today_str]
     params = []
     if country_filter and country_filter.lower() not in ("all", "global"):
         clean_cf = country_filter.lower().strip()
