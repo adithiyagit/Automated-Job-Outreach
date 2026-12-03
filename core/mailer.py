@@ -236,6 +236,8 @@ def dispatch_single_email(
 
     except Exception as e:
         err = str(e)
+        # Immediately quarantine failed/refused recipients so they are NEVER retried
+        email_verifier.quarantine_email(recipient_email, reason=f"SMTP Failed: {err}")
         app_id = db.record_application(
             recipient_email=recipient_email,
             company_name=company_name,
@@ -249,7 +251,7 @@ def dispatch_single_email(
             status="failed",
             error_message=err
         )
-        return False, f"Send failed: {err}", app_id
+        return False, f"Send failed (permanently quarantined): {err}", app_id
 
 def run_autopilot_cycle(
     batch_size: int = 5,

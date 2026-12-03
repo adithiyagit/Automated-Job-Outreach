@@ -115,15 +115,27 @@ def init_db(db_path: Optional[Path] = None) -> None:
         cur.execute("""
             UPDATE partners 
             SET status = 'applied'
-            WHERE id IN (
+            WHERE status != 'invalid_email'
+              AND id IN (
                 SELECT DISTINCT partner_id FROM applications WHERE status = 'sent' AND partner_id IS NOT NULL
             )
         """)
         cur.execute("""
             UPDATE partners 
             SET status = 'applied'
-            WHERE domain IN (
+            WHERE status != 'invalid_email'
+              AND domain IN (
                 SELECT DISTINCT domain FROM applications WHERE status = 'sent' AND domain IS NOT NULL AND domain != ''
+            )
+        """)
+        cur.execute("""
+            UPDATE partners
+            SET status = 'invalid_email', email_status = 'invalid_email'
+            WHERE lower(contact_email) IN (
+                SELECT DISTINCT lower(recipient_email) FROM applications WHERE status IN ('bounced', 'failed')
+            )
+            OR domain IN (
+                SELECT DISTINCT domain FROM applications WHERE status IN ('bounced', 'failed') AND domain IS NOT NULL AND domain != ''
             )
         """)
     except Exception:
@@ -158,6 +170,12 @@ def add_partner(
         if excluded and (excluded in domain or domain in excluded):
             return None
 
+    clean_email = contact_email.strip().lower() if contact_email else ""
+    if clean_email:
+        blocked, _ = is_recipient_or_domain_blocked(clean_email, domain, db_path=db_path)
+        if blocked:
+            return None
+
     conn = get_connection(db_path)
     cur = conn.cursor()
     try:
@@ -170,21 +188,23 @@ def add_partner(
             city.strip(),
             website.strip(),
             domain,
-            contact_email.strip().lower() if contact_email else "",
+            clean_email,
             partner_tier.strip(),
             source,
-            "email_found" if contact_email else "discovered"
+            "email_found" if clean_email else "discovered"
         ))
         conn.commit()
         partner_id = cur.lastrowid
         return partner_id
     except sqlite3.IntegrityError:
-        # Already exists, update contact email if we now have one
-        if contact_email:
+        # Already exists, update contact email ONLY if currently empty and not invalidated
+        if clean_email:
             cur.execute("""
                 UPDATE partners SET contact_email = ?, status = 'email_found'
                 WHERE domain = ? AND (contact_email IS NULL OR contact_email = '')
-            """, (contact_email.strip().lower(), domain))
+                  AND status NOT IN ('invalid_email', 'applied')
+                  AND email_status != 'invalid_email'
+            """, (clean_email, domain))
             conn.commit()
         return None
     finally:
@@ -244,10 +264,14 @@ def sync_all_bounced_applications(db_path: Optional[Path] = None) -> int:
     return updated
 
 def mark_email_verified(email: str, db_path: Optional[Path] = None):
+    """Marks an email verified ONLY if it has not been permanently invalidated."""
     conn = get_connection(db_path)
     cur = conn.cursor()
     cur.execute("""
-        UPDATE partners SET email_status = 'verified' WHERE contact_email = ?
+        UPDATE partners SET email_status = 'verified' 
+        WHERE lower(contact_email) = ?
+          AND status != 'invalid_email'
+          AND email_status != 'invalid_email'
     """, (email.strip().lower(),))
     conn.commit()
     conn.close()
@@ -264,6 +288,64 @@ def is_domain_contacted(domain: str, db_path: Optional[Path] = None) -> bool:
     count = cur.fetchone()[0]
     conn.close()
     return count > 0
+
+def is_recipient_or_domain_blocked(
+    recipient_email: str,
+    domain: str = "",
+    db_path: Optional[Path] = None
+) -> Tuple[bool, str]:
+    """
+    Strictly guarantees that any email or domain that has ALREADY been sent,
+    bounced, failed, or marked invalid_email is NEVER contacted or re-sent again.
+    """
+    clean_email = (recipient_email or "").lower().strip()
+    clean_domain = (domain or extract_domain(clean_email)).lower().strip()
+
+    conn = get_connection(db_path)
+    cur = conn.cursor()
+
+    # 1. Check historical applications (sent, bounced, failed, or undeliverable-skipped)
+    if clean_email:
+        cur.execute("""
+            SELECT status, error_message FROM applications
+            WHERE lower(recipient_email) = ?
+              AND (status IN ('sent', 'bounced', 'failed') OR (status = 'skipped' AND error_message LIKE 'Undeliverable%'))
+            LIMIT 1
+        """, (clean_email,))
+        row = cur.fetchone()
+        if row:
+            conn.close()
+            st = row["status"]
+            return True, f"Recipient '{clean_email}' already recorded with status '{st}' (never resend)"
+
+    if clean_domain:
+        cur.execute("""
+            SELECT status, error_message FROM applications
+            WHERE lower(domain) = ?
+              AND status IN ('sent', 'bounced', 'failed')
+            LIMIT 1
+        """, (clean_domain,))
+        row = cur.fetchone()
+        if row:
+            conn.close()
+            st = row["status"]
+            return True, f"Domain '{clean_domain}' already recorded with status '{st}' (never resend)"
+
+    # 2. Check partners quarantine flags
+    if clean_email or clean_domain:
+        cur.execute("""
+            SELECT status, email_status, notes FROM partners
+            WHERE (lower(contact_email) = ? AND ? != '')
+               OR (lower(domain) = ? AND ? != '')
+            LIMIT 1
+        """, (clean_email, clean_email, clean_domain, clean_domain))
+        prow = cur.fetchone()
+        if prow and (prow["status"] == "invalid_email" or prow["email_status"] == "invalid_email"):
+            conn.close()
+            return True, f"Address quarantined as invalid_email ({prow['notes'] or 'unavailable/blocked'})"
+
+    conn.close()
+    return False, ""
 
 def get_today_sent_count(db_path: Optional[Path] = None) -> int:
     """Calculates legitimate, non-bounced applications delivered today."""
@@ -335,7 +417,15 @@ def record_application(
     app_id = cur.lastrowid
 
     if partner_id:
-        cur.execute("UPDATE partners SET status = ? WHERE id = ?", ("applied" if status == "sent" else "email_found", partner_id))
+        if status == "sent":
+            cur.execute("UPDATE partners SET status = 'applied' WHERE id = ? AND status != 'invalid_email'", (partner_id,))
+        elif status in ("bounced", "failed"):
+            cur.execute("UPDATE partners SET status = 'invalid_email', email_status = 'invalid_email' WHERE id = ?", (partner_id,))
+        else:
+            cur.execute(
+                "UPDATE partners SET status = 'email_found' WHERE id = ? AND status NOT IN ('invalid_email', 'applied')",
+                (partner_id,)
+            )
 
     conn.commit()
     conn.close()
