@@ -27,11 +27,12 @@ TARGET_PATHS = [
     "/en/careers"
 ]
 
-# Blacklisted email domains & patterns (noise / invalid / trackers)
+# Blacklisted email domains & patterns (noise / invalid / trackers / park portals)
 IGNORE_DOMAINS = {
     "sentry.io", "example.com", "w3.org", "domain.com", "email.com",
     "google.com", "wixpress.com", "schema.org", "cloudflare.com",
-    "gravatar.com", "wordpress.org"
+    "gravatar.com", "wordpress.org", "infopark.in", "technopark.in",
+    "cyberparkkerala.org", "jsdelivr.net", "unpkg.com"
 }
 
 IGNORE_EXTENSIONS = (
@@ -60,6 +61,10 @@ def clean_email(email_str: str) -> Optional[str]:
     if domain in IGNORE_DOMAINS or len(user) < 2 or len(domain) < 4:
         return None
     if "." not in domain:
+        return None
+    # Reject package versions like aos@2.3.1 or bootstrap@5.3.3 (TLD must be alphabetic)
+    tld = domain.rsplit(".", 1)[-1]
+    if not re.match(r"^[a-z]{2,}$", tld):
         return None
     # Filter out numeric or UUID garbage
     if re.match(r'^[0-9a-f]{20,}', user):

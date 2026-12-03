@@ -1,10 +1,11 @@
 """
 Multi-Source Fresh Job Openings Aggregator & Live Crawler
 Monitors fresh job openings for Odoo Functional Consultant & Junior Project Manager roles
-across RemoteOK, Remotive, Jobicy, and global career feeds.
+across Infopark Kochi, RemoteOK, Remotive, Arbeitnow, Jobicy, and global career feeds.
 Extracts recruiter/HR emails and verifies MX records before saving.
 """
 import requests
+from bs4 import BeautifulSoup
 from typing import List, Dict, Any, Optional
 from datetime import datetime
 from core import db, email_finder, email_verifier
@@ -17,8 +18,9 @@ HEADERS = {
 }
 
 TARGET_KEYWORDS = [
-    "odoo", "erp functional", "project manager", "business analyst",
-    "erp implementation", "functional consultant"
+    "odoo", "erp", "business analyst", "project manager",
+    "product manager", "project coordinator", "functional consultant",
+    "implementation specialist", "scrum master", "qa analyst", "uat"
 ]
 
 def is_relevant_job(title: str, description: str) -> bool:

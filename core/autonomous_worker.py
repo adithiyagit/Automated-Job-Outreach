@@ -242,13 +242,19 @@ class AutonomousDaemon:
                     continue
 
                 self.log(f"🎯 Target Ready: {comp} | {country} (Local Time: {tz_info['local_time_str']} - {window_tag})")
-                
+
+                tier_str = lead.get("partner_tier", "Partner") or "Partner"
+                if tier_str.startswith("Live Opening:"):
+                    resolved_job_title = tier_str.split("Live Opening:", 1)[1].strip() or "Junior Project Manager / ERP Functional Consultant"
+                else:
+                    resolved_job_title = "Junior Project Manager / ERP Functional Consultant"
+
                 # Generate country-adapted cover letter
                 draft = ai_drafter.generate_application_draft(
                     company_name=comp,
                     country=country,
-                    job_title="Junior Project Manager / ERP Functional Consultant",
-                    partner_tier=lead.get("partner_tier", "Partner")
+                    job_title=resolved_job_title,
+                    partner_tier=tier_str
                 )
 
                 # Dispatch via Gmail SMTP
@@ -259,7 +265,7 @@ class AutonomousDaemon:
                     partner_id=lead["id"],
                     company_name=comp,
                     country=country,
-                    job_title="Junior Project Manager / ERP Functional Consultant",
+                    job_title=resolved_job_title,
                     match_score=draft["match_score"]
                 )
 
