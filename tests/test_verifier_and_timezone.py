@@ -2,9 +2,14 @@
 Unit Tests for Deliverability Verifier, Timezone Scheduler, and Regional Templates
 """
 import unittest
-from core import email_verifier, timezone_scheduler, ai_drafter
+from core import email_verifier, email_finder, timezone_scheduler, ai_drafter
 
 class TestVerifierAndTimezone(unittest.TestCase):
+    def test_email_finder_filters_semver_and_park_admin(self):
+        self.assertIsNone(email_finder.clean_email("aos@2.3.1"))
+        self.assertIsNone(email_finder.clean_email("bootstrap@5.3.3"))
+        self.assertIsNone(email_finder.clean_email("info@infopark.in"))
+        self.assertEqual(email_finder.clean_email("careers@2basetechnologies.com"), "careers@2basetechnologies.com")
     def test_email_verifier_valid_mx(self):
         # Gmail has active MX
         valid, reason = email_verifier.verify_email_deliverability("adithiyavinu.b@gmail.com")
