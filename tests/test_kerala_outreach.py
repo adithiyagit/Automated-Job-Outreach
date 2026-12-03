@@ -39,12 +39,18 @@ class TestKeralaOutreach(unittest.TestCase):
 
     def test_kerala_db_query(self):
         """Querying with country_filter='kerala' must return Kerala partners."""
-        leads = db.get_uncontacted_partners_with_emails(limit=20, country_filter="kerala")
-        self.assertGreater(len(leads), 0, "No uncontacted Kerala leads found in DB")
-        for lead in leads:
-            city_and_tier = (lead.get("city", "") + " " + lead.get("partner_tier", "")).lower()
-            is_kerala = any(k in city_and_tier for k in ["kerala", "kochi", "trivandrum", "calicut", "ernakulam"])
-            self.assertTrue(is_kerala, f"Lead {lead['company_name']} ({lead.get('city')}) is not a Kerala lead")
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test_kerala.db"
+            db.init_db(db_path)
+            db.add_partner("Infintor Kochi", "https://infintor.com", "info@infintor.com", "India", "Infopark, Kochi, Kerala", "Odoo Partner (Kerala)", db_path=db_path)
+            leads = db.get_uncontacted_partners_with_emails(limit=20, country_filter="kerala", db_path=db_path)
+            self.assertGreater(len(leads), 0, "No uncontacted Kerala leads found in DB")
+            for lead in leads:
+                city_and_tier = (lead.get("city", "") + " " + lead.get("partner_tier", "")).lower()
+                is_kerala = any(k in city_and_tier for k in ["kerala", "kochi", "trivandrum", "calicut", "ernakulam"])
+                self.assertTrue(is_kerala, f"Lead {lead['company_name']} ({lead.get('city')}) is not a Kerala lead")
 
 if __name__ == "__main__":
     unittest.main()

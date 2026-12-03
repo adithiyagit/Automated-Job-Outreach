@@ -54,17 +54,25 @@ class TestBangaloreHyderabadOutreach(unittest.TestCase):
 
     def test_db_queries(self):
         """Querying with country_filter='bangalore' and 'hyderabad' must return valid leads."""
-        blr_leads = db.get_uncontacted_partners_with_emails(limit=20, country_filter="bangalore")
-        self.assertGreater(len(blr_leads), 0, "No uncontacted Bangalore leads found in DB")
-        for lead in blr_leads:
-            city_and_tier = (lead.get("city", "") + " " + lead.get("partner_tier", "")).lower()
-            self.assertTrue("bangalore" in city_and_tier or "bengaluru" in city_and_tier)
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "test_blr_hyd.db"
+            db.init_db(db_path)
+            db.add_partner("Trigent BLR", "https://trigent.com", "sales@trigent.com", "India", "Bangalore", "Odoo Partner (Bangalore)", db_path=db_path)
+            db.add_partner("RayBiz HYD", "https://raybiztech.com", "sales@raybiztech.com", "India", "Hyderabad", "Odoo Partner (Hyderabad)", db_path=db_path)
 
-        hyd_leads = db.get_uncontacted_partners_with_emails(limit=20, country_filter="hyderabad")
-        self.assertGreater(len(hyd_leads), 0, "No uncontacted Hyderabad leads found in DB")
-        for lead in hyd_leads:
-            city_and_tier = (lead.get("city", "") + " " + lead.get("partner_tier", "")).lower()
-            self.assertTrue("hyderabad" in city_and_tier or "hitec" in city_and_tier)
+            blr_leads = db.get_uncontacted_partners_with_emails(limit=20, country_filter="bangalore", db_path=db_path)
+            self.assertGreater(len(blr_leads), 0, "No uncontacted Bangalore leads found in DB")
+            for lead in blr_leads:
+                city_and_tier = (lead.get("city", "") + " " + lead.get("partner_tier", "")).lower()
+                self.assertTrue("bangalore" in city_and_tier or "bengaluru" in city_and_tier)
+
+            hyd_leads = db.get_uncontacted_partners_with_emails(limit=20, country_filter="hyderabad", db_path=db_path)
+            self.assertGreater(len(hyd_leads), 0, "No uncontacted Hyderabad leads found in DB")
+            for lead in hyd_leads:
+                city_and_tier = (lead.get("city", "") + " " + lead.get("partner_tier", "")).lower()
+                self.assertTrue("hyderabad" in city_and_tier or "hitec" in city_and_tier)
 
 if __name__ == "__main__":
     unittest.main()
