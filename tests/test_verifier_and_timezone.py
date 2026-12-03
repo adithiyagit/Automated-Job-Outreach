@@ -10,6 +10,20 @@ class TestVerifierAndTimezone(unittest.TestCase):
         self.assertIsNone(email_finder.clean_email("bootstrap@5.3.3"))
         self.assertIsNone(email_finder.clean_email("info@infopark.in"))
         self.assertEqual(email_finder.clean_email("careers@2basetechnologies.com"), "careers@2basetechnologies.com")
+
+    def test_extract_bounced_emails_handles_postmaster_and_multipart_tld(self):
+        import email as email_lib
+        raw_msg = (
+            "From: <postmaster@cegedimrx.co.uk>\r\n"
+            "Subject: Undeliverable: Application\r\n"
+            "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+            "Delivery has failed to these recipients or groups:\r\n\r\n"
+            "info@cegedim.co.uk<mailto:info@cegedim.co.uk>\r\n"
+            "The email address you entered couldn't be found.\r\n"
+        )
+        msg = email_lib.message_from_string(raw_msg)
+        extracted = email_verifier._extract_bounced_emails_from_msg(msg)
+        self.assertIn("info@cegedim.co.uk", extracted)
     def test_email_verifier_valid_mx(self):
         # Gmail has active MX
         valid, reason = email_verifier.verify_email_deliverability("adithiyavinu.b@gmail.com")

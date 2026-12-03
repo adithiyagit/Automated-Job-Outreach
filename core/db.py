@@ -451,8 +451,8 @@ def get_uncontacted_partners_with_emails(
           AND p.email_status != 'invalid_email'
           AND NOT EXISTS (
               SELECT 1 FROM applications a 
-              WHERE a.domain = p.domain 
-                AND a.status = 'sent'
+              WHERE (a.domain = p.domain OR lower(a.recipient_email) = lower(p.contact_email))
+                AND a.status IN ('sent', 'bounced', 'failed')
           )
     """
     params = []
@@ -531,7 +531,8 @@ def get_stats_summary(db_path: Optional[Path] = None) -> Dict[str, Any]:
           AND p.email_status != 'invalid_email'
           AND NOT EXISTS (
               SELECT 1 FROM applications a 
-              WHERE a.domain = p.domain AND a.status = 'sent'
+              WHERE (a.domain = p.domain OR lower(a.recipient_email) = lower(p.contact_email))
+                AND a.status IN ('sent', 'bounced', 'failed')
           )
     """)
     uncontacted_count = cur.fetchone()[0]

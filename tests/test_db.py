@@ -86,5 +86,37 @@ class TestDatabase(unittest.TestCase):
         stats_updated = db.get_stats_summary(self.db_path)
         self.assertEqual(stats_updated["uncontacted_count"], 1)
 
+    def test_bounced_and_failed_emails_never_resend(self):
+        pid = db.add_partner(
+            company_name="Bounce Co",
+            website="https://bounceco.example.org",
+            contact_email="hr@bounceco.example.org",
+            country="India",
+            db_path=self.db_path
+        )
+        self.assertIsNotNone(pid)
+
+        # Simulate bounce / SMTP failure and ensure partner stays locked out
+        db.mark_email_invalid("hr@bounceco.example.org", reason="550 User unknown", db_path=self.db_path)
+        db.record_application(
+            recipient_email="hr@bounceco.example.org",
+            company_name="Bounce Co",
+            subject="Test",
+            body="Body",
+            domain="bounceco.example.org",
+            partner_id=pid,
+            status="skipped",
+            error_message="Undeliverable / Blocked email",
+            db_path=self.db_path
+        )
+
+        # mark_email_verified must NOT resurrect invalid_email
+        db.mark_email_verified("hr@bounceco.example.org", db_path=self.db_path)
+
+        blocked, _ = db.is_recipient_or_domain_blocked("hr@bounceco.example.org", "bounceco.example.org", self.db_path)
+        self.assertTrue(blocked)
+        self.assertEqual(len(db.get_uncontacted_partners_with_emails(limit=50, db_path=self.db_path)), 0)
+        self.assertIsNone(db.add_partner("Bounce Co Duplicate", "https://bounceco.example.org", "hr@bounceco.example.org", db_path=self.db_path))
+
 if __name__ == "__main__":
     unittest.main()
