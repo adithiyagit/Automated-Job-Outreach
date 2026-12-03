@@ -1672,6 +1672,223 @@ VERIFIED_GLOBAL_ODOO_PARTNERS = [
         "city": "Melbourne",
         "tier": "Gold Partner",
         "contact_email": "info@willowit.com.au"
+    },
+    # --- NEW VERIFIED EXPANSION BATCH (BLR / HYD / KERALA / INDIA / GULF / EUROPE) ---
+    {
+        "name": "Odiware Technologies Pvt Ltd",
+        "website": "https://www.odiware.com",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "Odoo Partner (Bangalore)",
+        "contact_email": "hr@odiware.com"
+    },
+    {
+        "name": "Techvaria Solutions",
+        "website": "https://www.techvaria.com",
+        "country": "India",
+        "city": "Bangalore / Hyderabad",
+        "tier": "Odoo & Zoho Partner (Bangalore / Hyderabad)",
+        "contact_email": "info@techvaria.com"
+    },
+    {
+        "name": "Prime Minds Consulting",
+        "website": "https://www.primeminds.co",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "ERP Partner (Bangalore)",
+        "contact_email": "info@primeminds.co"
+    },
+    {
+        "name": "Indglobal Digital",
+        "website": "https://www.indglobal.in",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "Odoo Implementation (Bangalore)",
+        "contact_email": "info@indglobal.in"
+    },
+    {
+        "name": "ThoughtLogik",
+        "website": "https://www.thoughtlogik.com",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "Odoo & Zoho Partner (Bangalore)",
+        "contact_email": "info@thoughtlogik.com"
+    },
+    {
+        "name": "Techmatic Systems India",
+        "website": "https://www.techmaticsys.com",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "Odoo Partner (Hyderabad)",
+        "contact_email": "sailajab@techmaticsys.com"
+    },
+    {
+        "name": "BPM Infotech LLP",
+        "website": "https://www.bpminfotech.com",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "ERPNext Partner (Hyderabad)",
+        "contact_email": "info@bpminfotech.com"
+    },
+    {
+        "name": "Appe Technologies",
+        "website": "https://www.appetech.in",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "ERPNext Partner (Hyderabad)",
+        "contact_email": "info@appetech.in"
+    },
+    {
+        "name": "Vrinda Techapps",
+        "website": "https://www.vrinda.io",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "ERP Partner (Hyderabad)",
+        "contact_email": "info@vrinda.io"
+    },
+    {
+        "name": "Maifelz Technologies LLP",
+        "website": "https://www.maifelz.com",
+        "country": "India",
+        "city": "Kochi / Thrissur, Kerala",
+        "tier": "Odoo Ready Partner (Kerala)",
+        "contact_email": "info@maifelz.com"
+    },
+    {
+        "name": "Abblez Technologies & Robotics",
+        "website": "https://www.abbleztechnologies.com",
+        "country": "India",
+        "city": "Kochi, Kerala",
+        "tier": "Odoo Partner (Kerala)",
+        "contact_email": "info@abbleztechnologies.com"
+    },
+    {
+        "name": "Infintor Solutions LLP",
+        "website": "https://www.infintor.com",
+        "country": "India",
+        "city": "Infopark, Kochi, Kerala",
+        "tier": "Odoo Partner (Kerala)",
+        "contact_email": "info@infintor.com"
+    },
+    {
+        "name": "Commerce9",
+        "website": "https://www.commerce9.io",
+        "country": "India",
+        "city": "Infopark, Kochi, Kerala",
+        "tier": "Odoo Partner (Kerala)",
+        "contact_email": "hr@commerce9.io"
+    },
+    {
+        "name": "Technaureus Info Solutions",
+        "website": "https://www.technaureus.com",
+        "country": "India",
+        "city": "Cyberpark, Calicut, Kerala",
+        "tier": "Odoo Silver Partner (Kerala)",
+        "contact_email": "careers@technaureus.com"
+    },
+    {
+        "name": "Frappe Technologies",
+        "website": "https://frappe.io",
+        "country": "India",
+        "city": "Mumbai",
+        "tier": "ERPNext Creator",
+        "contact_email": "hello@frappe.io"
+    },
+    {
+        "name": "Octagotech",
+        "website": "https://www.octagotech.com",
+        "country": "India",
+        "city": "Ahmedabad",
+        "tier": "Odoo Partner",
+        "contact_email": "hr@octagotech.com"
+    },
+    {
+        "name": "BrowseInfo",
+        "website": "https://www.browseinfo.com",
+        "country": "India",
+        "city": "Ahmedabad",
+        "tier": "Odoo Gold Partner",
+        "contact_email": "hr@browseinfo.in"
+    },
+    {
+        "name": "Oodu Implementers",
+        "website": "https://www.odooimplementers.com",
+        "country": "India",
+        "city": "Pune / Mumbai / Chennai",
+        "tier": "Odoo Gold Partner",
+        "contact_email": "contact@odooimplementers.com"
+    },
+    {
+        "name": "Insoft Odoo",
+        "website": "https://www.insoft.com",
+        "country": "India",
+        "city": "Chennai",
+        "tier": "Odoo Partner",
+        "contact_email": "hr@insoft.com"
+    },
+    {
+        "name": "Technova UAE",
+        "website": "https://www.tech-novame.com",
+        "country": "United Arab Emirates",
+        "city": "Dubai",
+        "tier": "Odoo Silver Partner",
+        "contact_email": "info@tech-novame.com"
+    },
+    {
+        "name": "Rubicon Software UAE",
+        "website": "https://www.rubicon-soft.com",
+        "country": "United Arab Emirates",
+        "city": "Dubai / Abu Dhabi",
+        "tier": "Odoo Partner",
+        "contact_email": "info@rubicon-soft.com"
+    },
+    {
+        "name": "Savvy Data Cloud Consulting",
+        "website": "https://www.savvydatacloudconsulting.com",
+        "country": "United Arab Emirates",
+        "city": "Dubai",
+        "tier": "Odoo Partner",
+        "contact_email": "info@savvydatacloudconsulting.com"
+    },
+    {
+        "name": "Codexit UAE",
+        "website": "https://www.codexitns.com",
+        "country": "United Arab Emirates",
+        "city": "Dubai / Abu Dhabi",
+        "tier": "Odoo Partner",
+        "contact_email": "info@codexitns.com"
+    },
+    {
+        "name": "Odoo Saudi Arabia",
+        "website": "https://www.odoosaudiarabia.com",
+        "country": "Saudi Arabia",
+        "city": "Riyadh",
+        "tier": "Odoo Partner",
+        "contact_email": "info@odoosaudiarabia.com"
+    },
+    {
+        "name": "Amar Advanced Technology",
+        "website": "https://www.amartech.sa",
+        "country": "Saudi Arabia",
+        "city": "Riyadh",
+        "tier": "Odoo Silver Partner",
+        "contact_email": "info@amartech.sa"
+    },
+    {
+        "name": "ETripleSoft KSA",
+        "website": "https://www.etriplesoft.com",
+        "country": "Saudi Arabia",
+        "city": "Riyadh",
+        "tier": "Odoo Partner",
+        "contact_email": "info@etriplesoft.com"
+    },
+    {
+        "name": "FlexCode Systems",
+        "website": "https://flexcodesys.com",
+        "country": "Germany",
+        "city": "Dusseldorf",
+        "tier": "Odoo Silver Partner",
+        "contact_email": "info@flexcodesys.com"
     }
 ]
 
@@ -1692,7 +1909,7 @@ def crawl_live_odoo_partners(country_name: str, max_pages: int = 2) -> List[Dict
             params["page"] = page
 
         try:
-            resp = requests.get(url, params=params, headers=HEADERS, timeout=3)
+            resp = requests.get(url, params=params, headers=HEADERS, timeout=8)
             if resp.status_code != 200:
                 break
 

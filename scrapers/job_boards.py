@@ -105,15 +105,107 @@ def fetch_jobicy_jobs() -> List[Dict[str, Any]]:
         print(f"Jobicy fetch note: {e}")
     return results
 
+def fetch_infopark_jobs(max_detail_fetch: int = 12) -> List[Dict[str, Any]]:
+    """
+    Crawls official Infopark Kochi live job portal (infopark.in/companies/job-search)
+    for matching ERP/Odoo/BA/PM/QA roles and extracts verified company HR emails.
+    """
+    results = []
+    url = "https://infopark.in/companies/job-search"
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=10)
+        if resp.status_code != 200:
+            return results
+
+        soup = BeautifulSoup(resp.text, "html.parser")
+        rows = soup.select("table tr")[1:]
+        detail_fetches = 0
+
+        for row in rows:
+            cols = [c.get_text(" ", strip=True) for c in row.find_all("td")]
+            if len(cols) < 3:
+                continue
+            title = cols[1].strip()
+            comp = cols[2].strip()
+            # Filter tightly on job title for BA/PM/Odoo/ERP/QA/Consultant roles
+            if not any(k in title.lower() for k in [
+                "odoo", "erp", "business analyst", "project manager",
+                "product manager", "project coordinator", "functional consultant",
+                "implementation", "scrum", "qa ", "quality analyst"
+            ]):
+                continue
+
+            a = row.find("a", href=True)
+            detail_url = a["href"] if a else url
+            if detail_url.startswith("/"):
+                detail_url = "https://infopark.in" + detail_url
+
+            contact_email = ""
+            if detail_url and detail_fetches < max_detail_fetch:
+                try:
+                    dr = requests.get(detail_url, headers=HEADERS, timeout=8)
+                    if dr.status_code == 200:
+                        extracted = email_finder.extract_emails_from_html(dr.text)
+                        if extracted:
+                            contact_email = extracted[0]
+                    detail_fetches += 1
+                except Exception:
+                    pass
+
+            results.append({
+                "job_title": title,
+                "company_name": comp,
+                "country": "India",
+                "city": "Infopark, Kochi, Kerala",
+                "website": detail_url,
+                "apply_url": detail_url,
+                "contact_email": contact_email,
+                "description": f"Live Infopark Kochi posting: {title} at {comp}",
+                "source": "Infopark Kochi"
+            })
+    except Exception as e:
+        print(f"Infopark fetch note: {e}")
+    return results
+
+def fetch_arbeitnow_jobs() -> List[Dict[str, Any]]:
+    """Crawls Arbeitnow public job board API for ERP/Odoo/PM/BA openings."""
+    results = []
+    url = "https://www.arbeitnow.com/api/job-board-api"
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=10)
+        if resp.status_code == 200:
+            jobs = resp.json().get("data", [])
+            for item in jobs:
+                title = item.get("title", "")
+                desc = item.get("description", "")
+                if any(k in title.lower() for k in [
+                    "odoo", "erp", "business analyst", "project manager",
+                    "functional consultant", "implementation"
+                ]) or ("odoo" in desc.lower()):
+                    results.append({
+                        "job_title": title,
+                        "company_name": item.get("company_name", ""),
+                        "country": item.get("location", "Europe / Remote"),
+                        "website": item.get("url", ""),
+                        "apply_url": item.get("url", ""),
+                        "description": desc[:600],
+                        "source": "Arbeitnow"
+                    })
+    except Exception as e:
+        print(f"Arbeitnow fetch note: {e}")
+    return results
+
 def sync_all_fresh_jobs(max_enrich: int = 10) -> Dict[str, Any]:
     """
     Aggregates fresh openings across all platforms, finds valid recruiter emails,
     verifies DNS MX records, and queues deliverable leads into SQLite.
     """
     all_jobs = []
+    all_jobs.extend(fetch_infopark_jobs(max_detail_fetch=max_enrich))
     all_jobs.extend(fetch_remoteok_jobs())
     all_jobs.extend(fetch_remotive_jobs())
     all_jobs.extend(fetch_jobicy_jobs())
+    all_jobs.extend(fetch_arbeitnow_jobs())
 
     # Deduplicate by company name
     seen_companies = set()
@@ -138,19 +230,29 @@ def sync_all_fresh_jobs(max_enrich: int = 10) -> Dict[str, Any]:
         site = j.get("website", "")
         email = ""
 
-        # Crawl website for careers/HR email if we have website link
+        direct_email = j.get("contact_email", "").strip().lower()
+        if direct_email:
+            is_valid, reason = email_verifier.verify_email_deliverability(direct_email)
+            if is_valid:
+                email = direct_email
+                stats["emails_discovered"] += 1
+                stats["mx_verified"] += 1
+            else:
+                stats["mx_failed"] += 1
+
+        # Crawl website for careers/HR email if no direct email yet
         is_aggregator_site = any(agg in site.lower() for agg in [
             "jobicy.com", "remoteok.", "remotive.", "indeed.com",
             "linkedin.com", "glassdoor.com", "monster.com", "ziprecruiter.com",
-            "wellfound.com", "angel.co", "simplyhired.com"
+            "wellfound.com", "angel.co", "simplyhired.com", "arbeitnow.com", "infopark.in"
         ])
 
-        if site and not is_aggregator_site and enriched_count < max_enrich:
+        if not email and site and not is_aggregator_site and enriched_count < max_enrich:
             discovered = email_finder.find_emails_for_website(site)
             if discovered:
                 candidate_email = discovered[0]
                 is_valid, reason = email_verifier.verify_email_deliverability(candidate_email)
-                if is_valid and not any(agg in candidate_email for agg in ["jobicy", "remoteok", "remotive"]):
+                if is_valid and not any(agg in candidate_email for agg in ["jobicy", "remoteok", "remotive", "infopark"]):
                     email = candidate_email
                     stats["emails_discovered"] += 1
                     stats["mx_verified"] += 1
@@ -160,14 +262,16 @@ def sync_all_fresh_jobs(max_enrich: int = 10) -> Dict[str, Any]:
 
         pid = db.add_partner(
             company_name=comp,
-            website=site,
+            website=site if not is_aggregator_site else (f"https://{db.extract_domain(email)}" if email else site),
             contact_email=email,
             country=j.get("country", "Remote Global"),
-            city="Remote",
-            partner_tier=f"Live Opening: {j['job_title'][:30]}",
+            city=j.get("city", "Remote"),
+            partner_tier=f"Live Opening: {j['job_title'][:45]}",
             source=j.get("source", "job_board")
         )
         if pid:
+            if email:
+                db.mark_email_verified(email)
             stats["added_to_queue"] += 1
 
     return stats
