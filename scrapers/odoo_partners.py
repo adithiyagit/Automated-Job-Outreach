@@ -1979,12 +1979,17 @@ def sync_verified_partners_to_db(enrich_emails: bool = True) -> Dict[str, int]:
 
 def clean_database_deliverability() -> Dict[str, int]:
     """
-    Scans entire database of partners, verifies MX records for every email,
-    quarantines any dead domains, and syncs bounced application statuses.
+    Scans active partners in database, verifies MX records for every email,
+    quarantines any dead/bounced addresses, and never un-quarantines previously failed emails.
     """
     conn = db.get_connection()
     cur = conn.cursor()
-    cur.execute("SELECT id, company_name, contact_email, domain FROM partners WHERE contact_email != ''")
+    cur.execute("""
+        SELECT id, company_name, contact_email, domain FROM partners 
+        WHERE contact_email != ''
+          AND status != 'invalid_email'
+          AND email_status != 'invalid_email'
+    """)
     rows = cur.fetchall()
     conn.close()
 
@@ -1998,8 +2003,13 @@ def clean_database_deliverability() -> Dict[str, int]:
             db.mark_email_invalid(email, reason=reason)
             cleaned += 1
         else:
-            db.mark_email_verified(email)
-            valid_count += 1
+            blocked, b_reason = db.is_recipient_or_domain_blocked(email, r["domain"])
+            if blocked and ("bounced" in b_reason.lower() or "failed" in b_reason.lower() or "invalid" in b_reason.lower()):
+                db.mark_email_invalid(email, reason=b_reason)
+                cleaned += 1
+            else:
+                db.mark_email_verified(email)
+                valid_count += 1
 
     # Also clean historical applications
     db.sync_all_bounced_applications()

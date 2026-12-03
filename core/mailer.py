@@ -154,8 +154,10 @@ def dispatch_single_email(
         )
         return False, f"Blocked: {reason}", app_id
 
-    # 3. Check if domain was already contacted
-    if db.is_domain_contacted(domain):
+    # 3. Check if recipient email or domain was EVER contacted, bounced, failed, or invalidated
+    is_blocked, block_reason = db.is_recipient_or_domain_blocked(recipient_email, domain)
+    if is_blocked:
+        db.mark_email_invalid(recipient_email, reason=block_reason) if "invalid" in block_reason.lower() or "bounced" in block_reason.lower() or "failed" in block_reason.lower() else None
         app_id = db.record_application(
             recipient_email=recipient_email,
             company_name=company_name,
@@ -167,9 +169,9 @@ def dispatch_single_email(
             job_title=job_title,
             match_score=match_score,
             status="skipped",
-            error_message="Domain already contacted"
+            error_message=block_reason
         )
-        return False, f"Skipped: {domain} already received an application", app_id
+        return False, f"Skipped: {block_reason}", app_id
 
     # 4. Check daily limit
     today_sent = db.get_today_sent_count()

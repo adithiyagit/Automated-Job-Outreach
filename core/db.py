@@ -6,7 +6,7 @@ and deliverability verification status.
 import sqlite3
 from datetime import datetime, date
 from pathlib import Path
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, Tuple
 from urllib.parse import urlparse
 import config
 

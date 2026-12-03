@@ -39,8 +39,9 @@ BLOCKED_DOMAINS = {
     "ziprecruiter.com", "wellfound.com", "angel.co", "simplyhired.com"
 }
 
-# Persistent bounce storage path
+# Persistent bounce storage & processed Gmail bounce UIDs cache
 BOUNCED_STORAGE_FILE = config.DATA_DIR / "bounced_emails.json"
+PROCESSED_BOUNCE_UIDS_FILE = config.DATA_DIR / "processed_bounce_uids.json"
 
 # In-memory cache for MX lookups
 _MX_CACHE: dict = {}
@@ -66,7 +67,10 @@ def _load_persisted_bounced_emails() -> Set[str]:
         "careers@acsone.eu",
         "career@pragtech.co.in",
         "hr@devintellecs.com",
-        "jobs@digitaltrends.me"
+        "jobs@digitaltrends.me",
+        "hr@plennix.com",
+        "info@techwave.net",
+        "info@cegedim.co.uk"
     }
     if BOUNCED_STORAGE_FILE.exists():
         try:
@@ -86,12 +90,84 @@ def _save_persisted_bounced_emails(bounced_set: Set[str]):
     except Exception as e:
         print(f"Error saving bounced emails cache: {e}")
 
+def _load_processed_bounce_uids() -> Set[str]:
+    if PROCESSED_BOUNCE_UIDS_FILE.exists():
+        try:
+            with open(PROCESSED_BOUNCE_UIDS_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    return {str(x) for x in data}
+        except Exception:
+            pass
+    return set()
+
+def _save_processed_bounce_uids(uids_set: Set[str]):
+    try:
+        with open(PROCESSED_BOUNCE_UIDS_FILE, "w", encoding="utf-8") as f:
+            json.dump(sorted(list(uids_set)), f)
+    except Exception as e:
+        print(f"Error saving processed bounce UIDs cache: {e}")
+
 # Global set of quarantined emails
 BLOCKED_EMAILS: Set[str] = _load_persisted_bounced_emails()
 
-def sync_gmail_bounces() -> int:
+def quarantine_email(email: str, reason: str = "Bounced or blocked recipient"):
+    """Permanently adds an email to BLOCKED_EMAILS JSON cache and marks it invalid in SQLite."""
+    if not email or "@" not in email:
+        return
+    clean = email.lower().strip().rstrip(".")
+    if clean not in BLOCKED_EMAILS:
+        BLOCKED_EMAILS.add(clean)
+        _save_persisted_bounced_emails(BLOCKED_EMAILS)
+    try:
+        from core import db
+        db.mark_email_invalid(clean, reason=reason)
+    except Exception as e:
+        print(f"Error marking quarantined email invalid in DB: {e}")
+
+def _extract_bounced_emails_from_msg(msg) -> Set[str]:
+    """Extracts all bounced/rejected recipient addresses from a DSN / bounce MIME message."""
+    candidates: Set[str] = set()
+
+    xfail = msg.get("X-Failed-Recipients", "")
+    for m in re.findall(r'[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,}', xfail):
+        candidates.add(m.lower().strip().rstrip("."))
+
+    patterns = [
+        r'X-Failed-Recipients:\s*<?([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,})>?',
+        r'Final-Recipient:\s*(?:rfc822;)?\s*<?([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,})>?',
+        r'Original-Recipient:\s*(?:rfc822;)?\s*<?([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,})>?',
+        r'(?:wasn\'t delivered to|not delivered to|couldn\'t be delivered(?:\s+to)?|failed to these recipients(?:\s+or groups)?:|to the Microsoft 365 group|Your message to|delivered to|rejected:|to)\s*<?([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,})>?',
+    ]
+
+    for part in msg.walk():
+        ctype = part.get_content_type()
+        if ctype in ("text/plain", "message/delivery-status", "text/rfc822-headers", "text/html"):
+            raw = part.get_payload(decode=True)
+            if isinstance(raw, bytes):
+                body_text = raw.decode("utf-8", errors="ignore")
+            else:
+                body_text = str(part.get_payload() or "")
+            if not body_text:
+                continue
+            for pat in patterns:
+                for match in re.findall(pat, body_text, re.IGNORECASE):
+                    candidates.add(match.lower().strip().rstrip("."))
+
+    sender_email = (config.GMAIL_USER or "").lower().strip()
+    filtered: Set[str] = set()
+    for e in candidates:
+        if e == sender_email or any(g in e for g in ["google", "gmail.com", "mailer-daemon", "mx.google.com", "prod.outlook.com"]):
+            continue
+        if e.startswith(("postmaster@", "noreply@", "no-reply@")):
+            continue
+        filtered.add(e)
+    return filtered
+
+def sync_gmail_bounces(full_scan: bool = False) -> int:
     """
-    Connects to Gmail via IMAP, inspects Mail Delivery Subsystem failure messages,
+    Connects to Gmail via IMAP, inspects ALL Delivery Status Notifications,
+    postmaster Undeliverable notices, and Mail Delivery Subsystem failures,
     extracts rejected recipient emails, and permanently quarantines them.
     Returns the count of newly quarantined emails.
     """
@@ -101,49 +177,62 @@ def sync_gmail_bounces() -> int:
     from core import db
 
     newly_quarantined = 0
+    processed_uids = _load_processed_bounce_uids()
+
     try:
         mail = imaplib.IMAP4_SSL("imap.gmail.com")
         mail.login(config.GMAIL_USER, config.GMAIL_APP_PASSWORD)
         mail.select("INBOX")
 
-        status, data = mail.search(None, 'FROM', 'mailer-daemon')
-        if status != "OK" or not data or not data[0]:
+        bounce_queries = [
+            'FROM "mailer-daemon"',
+            'FROM "postmaster"',
+            'SUBJECT "Delivery Status Notification"',
+            'SUBJECT "Undeliverable"',
+            'SUBJECT "Undelivered"',
+            'SUBJECT "Mail delivery failed"',
+            'SUBJECT "Returned mail"',
+        ]
+
+        all_uids: Set[str] = set()
+        for q in bounce_queries:
+            try:
+                status, data = mail.uid("search", None, q)
+                if status == "OK" and data and data[0]:
+                    all_uids.update(uid.decode("ascii", errors="ignore") for uid in data[0].split())
+            except Exception:
+                continue
+
+        if not all_uids:
             mail.logout()
             return 0
 
-        msg_ids = data[0].split()
-        # Inspect the latest 40 bounce reports
-        for msg_id in msg_ids[-40:]:
+        target_uids = sorted(all_uids, key=lambda x: int(x) if x.isdigit() else 0)
+        if not full_scan:
+            target_uids = [u for u in target_uids if u not in processed_uids]
+
+        for uid in target_uids:
             try:
-                res, msg_data = mail.fetch(msg_id, "(RFC822)")
-                if res != "OK":
+                res, msg_data = mail.uid("fetch", uid, "(RFC822)")
+                if res != "OK" or not msg_data or not msg_data[0]:
                     continue
                 msg = email_lib.message_from_bytes(msg_data[0][1])
 
-                for part in msg.walk():
-                    if part.get_content_type() == "text/plain":
-                        body_text = part.get_payload()
-                        if not isinstance(body_text, str):
-                            continue
+                for target_email in _extract_bounced_emails_from_msg(msg):
+                    if target_email not in BLOCKED_EMAILS:
+                        BLOCKED_EMAILS.add(target_email)
+                        newly_quarantined += 1
+                    db.mark_email_invalid(target_email, reason="Bounced/Blocked in Gmail (Delivery Failure)")
 
-                        # Extract rejected email addresses
-                        for match in re.findall(r'(?:to|delivered to|rejected:)\s*<?([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+)>?', body_text, re.IGNORECASE):
-                            target_email = match.lower().strip().rstrip(".")
-                            if any(g in target_email for g in ["google", "gmail", "mailer-daemon"]):
-                                continue
-
-                            if target_email not in BLOCKED_EMAILS:
-                                BLOCKED_EMAILS.add(target_email)
-                                newly_quarantined += 1
-
-                            # Update database immediately
-                            db.mark_email_invalid(target_email, reason="Bounced in Gmail (Delivery Failure)")
+                processed_uids.add(uid)
             except Exception:
                 continue
 
         mail.logout()
         if newly_quarantined > 0:
             _save_persisted_bounced_emails(BLOCKED_EMAILS)
+        if target_uids:
+            _save_processed_bounce_uids(processed_uids)
 
     except Exception as e:
         print(f"Notice during Gmail IMAP bounce sync: {e}")
