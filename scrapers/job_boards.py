@@ -167,6 +167,66 @@ def fetch_infopark_jobs(max_detail_fetch: int = 12) -> List[Dict[str, Any]]:
         print(f"Infopark fetch note: {e}")
     return results
 
+def fetch_technopark_jobs(max_pages: int = 3, max_detail_fetch: int = 12) -> List[Dict[str, Any]]:
+    """
+    Crawls official Technopark Trivandrum live job portal API (technopark.in/api/paginated-jobs)
+    and inspects job detail pages to extract verified company HR emails.
+    """
+    results = []
+    detail_fetches = 0
+    target_roles = [
+        "odoo", "erp", "business analyst", "project manager",
+        "product manager", "coordinator", "functional consultant",
+        "implementation", "scrum", "qa ", "quality analyst",
+        "operations executive", "support"
+    ]
+    for page in range(1, max_pages + 1):
+        try:
+            url = f"https://technopark.in/api/paginated-jobs?page={page}"
+            resp = requests.get(url, headers=HEADERS, timeout=8)
+            if resp.status_code != 200:
+                break
+            jobs = resp.json().get("data", [])
+            if not jobs:
+                break
+
+            for item in jobs:
+                title = (item.get("job_title") or "").strip()
+                if not any(k in title.lower() for k in target_roles):
+                    continue
+                comp_obj = item.get("company") or {}
+                comp = (comp_obj.get("company") if isinstance(comp_obj, dict) else str(comp_obj)).strip()
+                jid = item.get("id")
+                detail_url = f"https://technopark.in/job-details/{jid}" if jid else "https://technopark.in"
+
+                contact_email = ""
+                if jid and detail_fetches < max_detail_fetch:
+                    try:
+                        dr = requests.get(detail_url, headers=HEADERS, timeout=6)
+                        if dr.status_code == 200:
+                            extracted = email_finder.extract_emails_from_html(dr.text)
+                            if extracted:
+                                contact_email = extracted[0]
+                        detail_fetches += 1
+                    except Exception:
+                        pass
+
+                results.append({
+                    "job_title": title,
+                    "company_name": comp,
+                    "country": "India",
+                    "city": "Technopark, Trivandrum, Kerala",
+                    "website": detail_url,
+                    "apply_url": detail_url,
+                    "contact_email": contact_email,
+                    "description": f"Live Technopark Trivandrum posting: {title} at {comp}",
+                    "source": "Technopark Trivandrum"
+                })
+        except Exception as e:
+            print(f"Technopark fetch note: {e}")
+            break
+    return results
+
 def fetch_arbeitnow_jobs() -> List[Dict[str, Any]]:
     """Crawls Arbeitnow public job board API for ERP/Odoo/PM/BA openings."""
     results = []
@@ -201,6 +261,7 @@ def sync_all_fresh_jobs(max_enrich: int = 10) -> Dict[str, Any]:
     verifies DNS MX records, and queues deliverable leads into SQLite.
     """
     all_jobs = []
+    all_jobs.extend(fetch_technopark_jobs(max_pages=3, max_detail_fetch=max_enrich))
     all_jobs.extend(fetch_infopark_jobs(max_detail_fetch=max_enrich))
     all_jobs.extend(fetch_remoteok_jobs())
     all_jobs.extend(fetch_remotive_jobs())
@@ -244,7 +305,8 @@ def sync_all_fresh_jobs(max_enrich: int = 10) -> Dict[str, Any]:
         is_aggregator_site = any(agg in site.lower() for agg in [
             "jobicy.com", "remoteok.", "remotive.", "indeed.com",
             "linkedin.com", "glassdoor.com", "monster.com", "ziprecruiter.com",
-            "wellfound.com", "angel.co", "simplyhired.com", "arbeitnow.com", "infopark.in"
+            "wellfound.com", "angel.co", "simplyhired.com", "arbeitnow.com",
+            "infopark.in", "technopark.in"
         ])
 
         if not email and site and not is_aggregator_site and enriched_count < max_enrich:

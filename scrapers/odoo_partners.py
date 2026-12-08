@@ -1889,6 +1889,135 @@ VERIFIED_GLOBAL_ODOO_PARTNERS = [
         "city": "Dusseldorf",
         "tier": "Odoo Silver Partner",
         "contact_email": "info@flexcodesys.com"
+    },
+    # --- NEW VERIFIED EXPANSION BATCH 2 (TECHNOPARK / BLR / HYD / PUNE / CHENNAI / KSA) ---
+    {
+        "name": "Spericorn Technology",
+        "website": "https://www.spericorn.com",
+        "country": "India",
+        "city": "Technopark, Trivandrum, Kerala",
+        "tier": "Live Opening: Business Analyst (Kerala)",
+        "contact_email": "careers@spericorn.com"
+    },
+    {
+        "name": "Lean Transition Solutions",
+        "website": "https://www.leantransitionsolutions.com",
+        "country": "India",
+        "city": "Technopark, Trivandrum, Kerala",
+        "tier": "Live Opening: Business Analyst (Kerala)",
+        "contact_email": "careers@ltslean.com"
+    },
+    {
+        "name": "Marvelloux Apps Pvt Ltd",
+        "website": "https://www.marvelloux.com",
+        "country": "India",
+        "city": "Technopark, Trivandrum, Kerala",
+        "tier": "IT Partner (Kerala)",
+        "contact_email": "hr@marvelloux.com"
+    },
+    {
+        "name": "Trainonex Solutions Pvt Ltd",
+        "website": "https://www.trainonexsolutions.com",
+        "country": "India",
+        "city": "Technopark, Trivandrum, Kerala",
+        "tier": "IT Solutions (Kerala)",
+        "contact_email": "career@trainonexsolutions.com"
+    },
+    {
+        "name": "Kenland IT Solutions Pvt Ltd",
+        "website": "https://www.kenland.in",
+        "country": "India",
+        "city": "Technopark, Trivandrum, Kerala",
+        "tier": "IT Services (Kerala)",
+        "contact_email": "recruiter@kenland.in"
+    },
+    {
+        "name": "Reflections Info Systems",
+        "website": "https://www.reflectionsinfos.com",
+        "country": "India",
+        "city": "Technopark, Trivandrum, Kerala",
+        "tier": "Live Opening: Senior Business Analyst (Kerala)",
+        "contact_email": "info@reflectionsinfos.com"
+    },
+    {
+        "name": "SunArc Technologies",
+        "website": "https://www.sunarctechnologies.com",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "Odoo Implementation (Bangalore)",
+        "contact_email": "sales@sunarctechnologies.com"
+    },
+    {
+        "name": "Mesprosoft",
+        "website": "https://www.mesprosoft.com",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "SAP ERP Partner (Bangalore)",
+        "contact_email": "hr@mesprosoft.com"
+    },
+    {
+        "name": "Isys Techworks",
+        "website": "https://www.isystechworks.com",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "SAP B1 Partner (Bangalore)",
+        "contact_email": "info@isystechworks.com"
+    },
+    {
+        "name": "ZoSuccess",
+        "website": "https://www.zosuccess.com",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "Zoho Advanced Partner (Hyderabad)",
+        "contact_email": "hiring@zosuccess.com"
+    },
+    {
+        "name": "KTree Computer Solutions",
+        "website": "https://www.ktree.com",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "Odoo & ERP Partner (Hyderabad)",
+        "contact_email": "info@ktree.com"
+    },
+    {
+        "name": "Dhruvsoft Services",
+        "website": "https://www.dhruvsoft.com",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "ERP & BA Consulting (Hyderabad)",
+        "contact_email": "contact@dhruvsoft.com"
+    },
+    {
+        "name": "Paraminfo",
+        "website": "https://www.paraminfo.com",
+        "country": "India",
+        "city": "Hyderabad",
+        "tier": "Odoo Techno-Functional (Hyderabad)",
+        "contact_email": "info@paraminfo.com"
+    },
+    {
+        "name": "AGSuite Technologies",
+        "website": "https://www.agsuitetech.com",
+        "country": "India",
+        "city": "Pune",
+        "tier": "Odoo Partner",
+        "contact_email": "hello@agsuitetech.com"
+    },
+    {
+        "name": "Kavi Software Technologies",
+        "website": "https://www.kaviglobal.com",
+        "country": "India",
+        "city": "Chennai",
+        "tier": "Odoo Partner",
+        "contact_email": "odoo@kaviglobal.com"
+    },
+    {
+        "name": "Global Solutions KSA",
+        "website": "https://www.globalsolutions.sa",
+        "country": "Saudi Arabia",
+        "city": "Riyadh",
+        "tier": "Odoo Gold Partner",
+        "contact_email": "hr@globalsolutions.sa"
     }
 ]
 
