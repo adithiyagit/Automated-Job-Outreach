@@ -16,6 +16,9 @@ data/automation.db
 data/automation.db*
 data/automation.log
 data/daemon_state.json
+data/processed_bounce_uids.json
+data/*.lock
+data/*.pid
 
 # Python Bytecode, Caches & Virtual Environments
 __pycache__/

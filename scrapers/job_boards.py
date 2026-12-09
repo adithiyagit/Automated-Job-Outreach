@@ -13,8 +13,9 @@ from core import db, email_finder, email_verifier
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    )
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 }
 
 TARGET_KEYWORDS = [
@@ -259,6 +260,10 @@ def sync_all_fresh_jobs(max_enrich: int = 10) -> Dict[str, Any]:
                 else:
                     stats["mx_failed"] += 1
             enriched_count += 1
+
+        # Never store empty aggregator stubs (no email and only aggregator URL)
+        if not email and (not site or is_aggregator_site):
+            continue
 
         pid = db.add_partner(
             company_name=comp,
