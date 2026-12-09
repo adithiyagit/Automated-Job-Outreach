@@ -24,5 +24,14 @@ class TestAutonomousDaemon(unittest.TestCase):
         logs = daemon.get_logs()
         self.assertTrue(any(test_msg in l for l in logs), "Expected test message in daemon logs")
 
+    def test_cross_process_lock_prevents_overlap(self):
+        daemon = autonomous_worker.AutonomousDaemon()
+        daemon._release_cross_process_lock()
+        self.assertTrue(daemon._acquire_cross_process_lock())
+        self.assertFalse(daemon._acquire_cross_process_lock(), "Second lock acquire should fail while active")
+        daemon._release_cross_process_lock()
+        self.assertTrue(daemon._acquire_cross_process_lock())
+        daemon._release_cross_process_lock()
+
 if __name__ == "__main__":
     unittest.main()

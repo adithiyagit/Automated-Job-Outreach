@@ -22,7 +22,7 @@ def main():
     print(f"24/7 Standalone Autopilot active (Interval: {interval}m | Region: {region})", flush=True)
     try:
         while True:
-            if not daemon.is_local_thread_running():
+            if not daemon.is_running():
                 # Respect explicit Pause from dashboard unless re-enabled
                 daemon._load_state()
                 if daemon._is_enabled:
