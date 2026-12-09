@@ -2079,10 +2079,16 @@ def sync_verified_partners_to_db(enrich_emails: bool = True) -> Dict[str, int]:
     stats = {"added": 0, "skipped": 0, "invalid_mx_filtered": 0}
 
     for p in VERIFIED_GLOBAL_ODOO_PARTNERS:
-        email = p.get("contact_email", "")
+        email = p.get("contact_email", "").strip().lower()
+        dom = db.extract_domain(p.get("website", "") or email)
 
-        # Strict MX verification check
+        # Fast-skip already sent/bounced/failed/invalidated domains before network DNS MX lookup
         if email:
+            blocked, _ = db.is_recipient_or_domain_blocked(email, dom)
+            if blocked:
+                stats["skipped"] += 1
+                continue
+
             valid, reason = email_verifier.verify_email_deliverability(email)
             if not valid:
                 stats["invalid_mx_filtered"] += 1
