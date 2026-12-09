@@ -2145,11 +2145,85 @@ def clean_database_deliverability() -> Dict[str, int]:
 
     return {"verified_valid": valid_count, "purged_invalid": cleaned}
 
+def fetch_technopark_company_directory(max_add: int = 20) -> Dict[str, int]:
+    """
+    Pulls verified corporate HR/careers IT companies from Technopark's live company registry
+    (499+ companies), prioritizing hr@/careers@/jobs@/talent@ addresses, validating MX records,
+    and skipping any free webmail, park admin, blocked, or already-contacted domains.
+    """
+    stats = {"scanned": 0, "added": 0, "skipped": 0}
+    free_domains = {
+        "gmail.com", "yahoo.com", "yahoo.co.in", "hotmail.com",
+        "outlook.com", "rediffmail.com", "live.com", "aol.com"
+    }
+    admin_hints = ("startupmission", "technopark", "infopark", "gov.in", "nic.in", "kerala.gov")
+    hr_prefixes = ("hr", "career", "careers", "job", "jobs", "recruit", "recruitment", "talent", "hiring")
+
+    try:
+        resp = requests.get("https://technopark.in/api/companies?page=1", headers=HEADERS, timeout=10)
+        if resp.status_code != 200:
+            return stats
+        companies = resp.json()
+        if not isinstance(companies, list):
+            return stats
+
+        # Rank direct HR/careers emails first, then other corporate IT domains
+        def _rank(item):
+            em = (item.get("company_email") or "").strip().lower()
+            local = em.split("@")[0] if "@" in em else ""
+            return 0 if any(local.startswith(p) or p in local for p in hr_prefixes) else 1
+
+        companies_sorted = sorted(companies, key=_rank)
+
+        for item in companies_sorted:
+            if stats["added"] >= max_add:
+                break
+            stats["scanned"] += 1
+            em = (item.get("company_email") or "").strip().lower()
+            name = (item.get("company_name") or "").strip()
+            if not name or not em or "@" not in em:
+                continue
+
+            dom = db.extract_domain(em)
+            if not dom or dom in free_domains or any(h in dom for h in admin_hints):
+                continue
+
+            # Skip already contacted, blocked, or stored partners fast before DNS lookup
+            blocked, _ = db.is_recipient_or_domain_blocked(em, dom)
+            if blocked:
+                stats["skipped"] += 1
+                continue
+
+            valid, _ = email_verifier.verify_email_deliverability(em)
+            if not valid:
+                stats["skipped"] += 1
+                continue
+
+            pid = db.add_partner(
+                company_name=name,
+                website=f"https://{dom}",
+                contact_email=em,
+                country="India",
+                city="Technopark, Trivandrum, Kerala",
+                partner_tier="Technopark Verified IT Partner (Kerala)",
+                source="technopark_directory"
+            )
+            if pid:
+                db.mark_email_verified(em)
+                stats["added"] += 1
+            else:
+                stats["skipped"] += 1
+    except Exception as e:
+        print(f"Notice during Technopark company directory sync: {e}")
+
+    return stats
+
 def replenish_leads_if_low(min_threshold: int = 15) -> Dict[str, Any]:
     """
     Checks the uncontacted partner count. If below min_threshold,
-    automatically seeds verified global partners and runs multi-source discovery
-    so that the autonomous outreach queue NEVER runs dry.
+    automatically seeds verified global partners, crawls live job feeds
+    (Technopark, Infopark, Remotive, Arbeitnow), and replenishes from
+    Technopark IT company directory so the 24/7 queue NEVER runs dry.
     """
     summary = db.get_stats_summary()
     uncontacted = summary.get("uncontacted_count", 0)
@@ -2160,20 +2234,27 @@ def replenish_leads_if_low(min_threshold: int = 15) -> Dict[str, Any]:
         stats["verified_added"] = seed_stats.get("added", 0)
         stats["added"] += seed_stats.get("added", 0)
 
-        # If still low, crawl live job aggregators (RemoteOK, Remotive, Jobicy)
+        # Crawl live job aggregators & park job boards (Technopark, Infopark, RemoteOK, Remotive, Arbeitnow)
         cur_summary = db.get_stats_summary()
         if cur_summary.get("uncontacted_count", 0) < min_threshold:
             try:
                 from scrapers import job_boards
-                jb_stats = job_boards.sync_all_fresh_jobs(max_enrich=6)
+                jb_stats = job_boards.sync_all_fresh_jobs(max_enrich=10)
                 stats["added"] += jb_stats.get("added_to_queue", 0)
             except Exception as e:
                 print(f"Notice during job board replenishment: {e}")
 
-        # If still low, crawl live directory for key regions with tight timeouts
+        # Replenish from live Technopark 499+ company directory (HR/careers prioritized)
+        cur_summary = db.get_stats_summary()
+        needed = max(0, min_threshold - cur_summary.get("uncontacted_count", 0))
+        if needed > 0:
+            tp_stats = fetch_technopark_company_directory(max_add=max(20, needed))
+            stats["added"] += tp_stats.get("added", 0)
+
+        # Fallback: crawl live Odoo partner directory for key regions
         cur_summary = db.get_stats_summary()
         if cur_summary.get("uncontacted_count", 0) < min_threshold:
-            for country in ["India", "Switzerland", "Germany", "United Arab Emirates", "Saudi Arabia", "United Kingdom"]:
+            for country in ["India", "United Arab Emirates"]:
                 try:
                     crawled = crawl_live_odoo_partners(country, max_pages=1)
                     for item in crawled:

@@ -387,7 +387,6 @@ with btn_c3:
         threading.Thread(target=_run_instant, args=(chosen_region,), daemon=True).start()
         time.sleep(1)
         st.rerun()
-        st.rerun()
 
 with btn_c4:
     st.write("")

@@ -4,6 +4,7 @@ Continuously monitors for brand-new job openings across global job feeds,
 MX-verifies recruiter emails, matches with Adithiya's resume, and automatically
 applies according to each country's HR work starting window without any manual clicking.
 """
+import os
 import threading
 import time
 import json
@@ -16,6 +17,7 @@ from core import db, mailer, ai_drafter, timezone_scheduler, email_verifier
 from scrapers import job_boards, odoo_partners
 
 STATE_FILE = config.DATA_DIR / "daemon_state.json"
+CYCLE_LOCK_FILE = config.DATA_DIR / "cycle.lock"
 MAX_ACTIVITY_LOGS = 60
 
 class AutonomousDaemon:
@@ -25,6 +27,8 @@ class AutonomousDaemon:
         self._lock = threading.RLock()
         self._cycle_running = False
         self._activity_logs: List[str] = []
+        self._heartbeat_ts: float = 0.0
+        self._pid: int = os.getpid()
         self._load_state()
 
     def _load_state(self):
@@ -38,6 +42,7 @@ class AutonomousDaemon:
                     self._last_cycle_time = data.get("last_cycle_time", None)
                     self._next_cycle_time = data.get("next_cycle_time", None)
                     self._activity_logs = data.get("activity_logs", [])
+                    self._heartbeat_ts = float(data.get("heartbeat_ts", 0.0) or 0.0)
                     return
             except Exception:
                 pass
@@ -47,39 +52,85 @@ class AutonomousDaemon:
         self._last_cycle_time = None
         self._next_cycle_time = None
 
-    def _save_state(self):
+    def _sync_control_flags_from_disk(self):
+        """Syncs runtime control flags (enabled/region/interval) edited via dashboard."""
+        if STATE_FILE.exists():
+            try:
+                with open(STATE_FILE, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    self._interval_minutes = data.get("interval_minutes", self._interval_minutes)
+                    self._target_region = data.get("target_region", self._target_region)
+                    if not data.get("is_enabled", True) and self._is_enabled:
+                        self._is_enabled = False
+                        self._stop_event.set()
+            except Exception:
+                pass
+
+    def _save_state(self, update_heartbeat: bool = False):
         try:
-            with open(STATE_FILE, "w", encoding="utf-8") as f:
-                json.dump({
-                    "is_enabled": self._is_enabled,
-                    "interval_minutes": self._interval_minutes,
-                    "target_region": getattr(self, "_target_region", "all"),
-                    "last_cycle_time": self._last_cycle_time,
-                    "next_cycle_time": self._next_cycle_time,
-                    "activity_logs": self._activity_logs[-MAX_ACTIVITY_LOGS:]
-                }, f, indent=2)
+            if update_heartbeat:
+                self._heartbeat_ts = time.time()
+                self._pid = os.getpid()
+            payload = {
+                "is_enabled": self._is_enabled,
+                "interval_minutes": self._interval_minutes,
+                "target_region": getattr(self, "_target_region", "all"),
+                "last_cycle_time": self._last_cycle_time,
+                "next_cycle_time": self._next_cycle_time,
+                "heartbeat_ts": self._heartbeat_ts,
+                "pid": self._pid,
+                "activity_logs": self._activity_logs[-MAX_ACTIVITY_LOGS:]
+            }
+            tmp_path = STATE_FILE.with_suffix(".tmp")
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(payload, f, indent=2)
+            os.replace(tmp_path, STATE_FILE)
         except Exception as e:
             print(f"Error saving daemon state: {e}")
 
     def log(self, message: str):
         timestamp = datetime.now().strftime("%H:%M:%S")
         log_entry = f"[{timestamp}] {message}"
-        print(f"🤖 Autonomous Daemon: {log_entry}")
+        try:
+            print(f"🤖 Autonomous Daemon: {log_entry}", flush=True)
+        except UnicodeEncodeError:
+            print(f"Autonomous Daemon: {log_entry.encode('ascii', 'ignore').decode()}", flush=True)
         with self._lock:
             self._activity_logs.append(log_entry)
             if len(self._activity_logs) > MAX_ACTIVITY_LOGS:
                 self._activity_logs = self._activity_logs[-MAX_ACTIVITY_LOGS:]
-            self._save_state()
+            self._save_state(update_heartbeat=self.is_local_thread_running())
 
     def get_logs(self) -> List[str]:
         with self._lock:
+            if not self.is_local_thread_running():
+                self._load_state()
             return list(self._activity_logs)
 
-    def is_running(self) -> bool:
+    def is_local_thread_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
+
+    def is_external_daemon_alive(self, max_age_seconds: int = 120) -> bool:
+        if not STATE_FILE.exists():
+            return False
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if not data.get("is_enabled", False):
+                return False
+            hb = float(data.get("heartbeat_ts", 0.0) or 0.0)
+            pid = int(data.get("pid", 0) or 0)
+            return pid != os.getpid() and (time.time() - hb) < max_age_seconds
+        except Exception:
+            return False
+
+    def is_running(self) -> bool:
+        return self.is_local_thread_running() or self.is_external_daemon_alive()
 
     def get_status(self) -> Dict[str, Any]:
         with self._lock:
+            if not self.is_local_thread_running():
+                self._load_state()
             return {
                 "is_running": self.is_running(),
                 "is_enabled": self._is_enabled,
@@ -91,7 +142,7 @@ class AutonomousDaemon:
             }
 
     def ensure_running(self):
-        """Ensures the background worker is running 24/7 without requiring manual button clicks."""
+        """Ensures a 24/7 worker is running (either external standalone daemon or local thread)."""
         with self._lock:
             if not self.is_running():
                 self._is_enabled = True
@@ -101,61 +152,88 @@ class AutonomousDaemon:
 
     def start(self, interval_minutes: int = 15, target_region: str = "all"):
         with self._lock:
-            if self.is_running():
-                return
             self._is_enabled = True
             self._interval_minutes = interval_minutes
             self._target_region = target_region
+            if self.is_running():
+                self._save_state()
+                return
             self._stop_event.clear()
             self._thread = threading.Thread(target=self._run_loop, daemon=True, name="AutoApplyDaemon")
             self._thread.start()
-            self._save_state()
+            self._save_state(update_heartbeat=True)
         self.log(f"🟢 Autonomous Daemon STARTED (Scanning interval: every {interval_minutes} mins | Region: {target_region.upper()})")
 
     def stop(self):
         with self._lock:
-            if not self.is_running():
-                self._is_enabled = False
-                self._save_state()
-                return
             self._is_enabled = False
             self._stop_event.set()
             self._save_state()
         self.log("🔴 Autonomous Daemon STOPPED by user")
 
     def _run_loop(self):
-        """Continuous background execution loop."""
+        """Continuous 24/7 background execution loop."""
         time.sleep(2) # Initial warmup
 
         while not self._stop_event.is_set():
+            self._sync_control_flags_from_disk()
+            if not self._is_enabled:
+                break
+
+            self._save_state(update_heartbeat=True)
             try:
                 self._execute_cycle()
             except Exception as e:
                 self.log(f"⚠️ Exception during autonomous cycle: {str(e)}")
 
             # Calculate next run time
-            sleep_duration = self._interval_minutes * 60
+            sleep_duration = max(1, int(self._interval_minutes)) * 60
             next_ts = time.time() + sleep_duration
             self._next_cycle_time = datetime.fromtimestamp(next_ts).strftime("%I:%M %p")
-            self._save_state()
+            self._save_state(update_heartbeat=True)
 
             self.log(f"Cycle finished. Sleeping until {self._next_cycle_time} ({self._interval_minutes}m)...")
 
-            # Sleep in 1-second chunks to respond quickly to stop requests
-            for _ in range(sleep_duration):
+            # Sleep in 1-second chunks, updating heartbeat every 30s
+            for sec in range(sleep_duration):
                 if self._stop_event.is_set():
                     break
+                if sec > 0 and sec % 30 == 0:
+                    self._sync_control_flags_from_disk()
+                    if not self._is_enabled:
+                        break
+                    self._save_state(update_heartbeat=True)
                 time.sleep(1)
+
+    def _acquire_cross_process_lock(self) -> bool:
+        """Prevents overlapping cycles across standalone daemon, Streamlit, and CLI scripts."""
+        try:
+            if CYCLE_LOCK_FILE.exists():
+                age = time.time() - CYCLE_LOCK_FILE.stat().st_mtime
+                if age < 1800: # 30 min max cycle age
+                    return False
+            CYCLE_LOCK_FILE.write_text(f"{os.getpid()}|{time.time()}", encoding="utf-8")
+            return True
+        except Exception:
+            return True
+
+    def _release_cross_process_lock(self):
+        try:
+            if CYCLE_LOCK_FILE.exists():
+                CYCLE_LOCK_FILE.unlink()
+        except Exception:
+            pass
 
     def _execute_cycle(self):
         """Runs one full autonomous discovery, validation, and dispatch sequence."""
-        if getattr(self, "_cycle_running", False):
-            self.log("⚠️ Autonomous cycle already active in another thread. Skipping duplicate execution.")
+        if getattr(self, "_cycle_running", False) or not self._acquire_cross_process_lock():
+            self.log("⚠️ Autonomous cycle already active in another process/thread. Skipping duplicate execution.")
             return
 
         self._cycle_running = True
         try:
             self._last_cycle_time = datetime.now().strftime("%I:%M %p")
+            self._save_state(update_heartbeat=True)
             self.log("🚀 Starting autonomous cycle: Checking fresh job postings & partner directories...")
 
             # Step 0: Automatic Gmail IMAP Failure / Bounce Quarantine
@@ -212,7 +290,7 @@ class AutonomousDaemon:
             sorted_leads = timezone_scheduler.prioritize_by_timezone(leads, prefer_country=country_filter)
 
             dispatched_in_this_cycle = 0
-            max_per_cycle = min(4, remaining_quota)
+            max_per_cycle = min(6, remaining_quota)
 
             for lead in sorted_leads:
                 if self._stop_event.is_set():
@@ -287,6 +365,7 @@ class AutonomousDaemon:
             self.log(f"Cycle execution finished. Auto-applied to {dispatched_in_this_cycle} companies this cycle.")
         finally:
             self._cycle_running = False
+            self._release_cross_process_lock()
 
 # Global singleton daemon instance
 daemon_instance = AutonomousDaemon()
