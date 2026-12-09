@@ -313,7 +313,7 @@ def sync_all_fresh_jobs(max_enrich: int = 10) -> Dict[str, Any]:
         ])
 
         if not email and site and not is_aggregator_site and enriched_count < max_enrich:
-            discovered = email_finder.find_emails_for_website(site)
+            discovered = email_finder.find_emails_for_website(site, timeout=4, max_paths=5)
             if discovered:
                 candidate_email = discovered[0]
                 is_valid, reason = email_verifier.verify_email_deliverability(candidate_email)

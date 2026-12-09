@@ -108,7 +108,7 @@ def extract_emails_from_html(html_content: str) -> List[str]:
     # Sort by priority
     return sorted(list(found), key=score_email_priority, reverse=True)
 
-def find_emails_for_website(base_url: str, timeout: int = 6) -> List[str]:
+def find_emails_for_website(base_url: str, timeout: int = 5, max_paths: Optional[int] = None) -> List[str]:
     """Crawls base website and primary contact/career sub-paths for emails."""
     if not base_url:
         return []
@@ -119,8 +119,9 @@ def find_emails_for_website(base_url: str, timeout: int = 6) -> List[str]:
     domain_root = f"{parsed.scheme}://{parsed.netloc}"
 
     found_emails: Set[str] = set()
+    paths = TARGET_PATHS[:max_paths] if max_paths else TARGET_PATHS
 
-    for path in TARGET_PATHS:
+    for path in paths:
         target_url = urljoin(domain_root, path)
         try:
             resp = requests.get(target_url, headers=HEADERS, timeout=timeout, allow_redirects=True)
@@ -128,9 +129,10 @@ def find_emails_for_website(base_url: str, timeout: int = 6) -> List[str]:
                 emails = extract_emails_from_html(resp.text)
                 for e in emails:
                     found_emails.add(e)
-                    # If high-priority recruitment email found, we can stop early
-                    if score_email_priority(e) >= 90:
-                        break
+                if any(score_email_priority(e) >= 90 for e in emails):
+                    break
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            break
         except Exception:
             continue
 
