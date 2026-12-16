@@ -13,7 +13,7 @@ from core import db, email_finder, email_verifier
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     ),
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 }
@@ -2018,6 +2018,71 @@ VERIFIED_GLOBAL_ODOO_PARTNERS = [
         "city": "Riyadh",
         "tier": "Odoo Gold Partner",
         "contact_email": "hr@globalsolutions.sa"
+    },
+    # --- NEW VERIFIED EXPANSION BATCH 3 (GLOBAL & INDIA ERP/ODOO/ZOHO) ---
+    {
+        "name": "Innovatron Technologies",
+        "website": "https://www.innovatrontechnologies.com",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "ERPNext & Frappe Partner (Bangalore)",
+        "contact_email": "careers@innovatrontechnologies.com"
+    },
+    {
+        "name": "Girman Technologies",
+        "website": "https://www.girmantech.com",
+        "country": "India",
+        "city": "Bangalore",
+        "tier": "Frappe & ERPNext Partner (Bangalore)",
+        "contact_email": "careers@girmantech.com"
+    },
+    {
+        "name": "Alp Consulting Ltd",
+        "website": "https://www.alp.consulting",
+        "country": "India",
+        "city": "Hyderabad / Bangalore",
+        "tier": "Zoho & IT Partner (Hyderabad / Bangalore)",
+        "contact_email": "hr@alpconsulting.in"
+    },
+    {
+        "name": "Redian Software",
+        "website": "https://www.rediansoftware.com",
+        "country": "India",
+        "city": "Pune",
+        "tier": "Zoho & ERP Partner",
+        "contact_email": "sales@rediansoftware.com"
+    },
+    {
+        "name": "IdaA ERP Services",
+        "website": "https://www.idaaerp.com",
+        "country": "United Arab Emirates",
+        "city": "Dubai",
+        "tier": "Odoo Partner",
+        "contact_email": "aadi@idaaerpservices.com"
+    },
+    {
+        "name": "Shyphan AI Solutions",
+        "website": "https://www.shyphan.com",
+        "country": "Singapore",
+        "city": "Singapore",
+        "tier": "Odoo Official Partner",
+        "contact_email": "contact@shyphan.ae"
+    },
+    {
+        "name": "OERP Canada",
+        "website": "https://www.oerp.ca",
+        "country": "Canada",
+        "city": "Toronto",
+        "tier": "Odoo Gold Partner",
+        "contact_email": "info@oerp.ca"
+    },
+    {
+        "name": "Syncoria",
+        "website": "https://www.syncoria.com",
+        "country": "Canada",
+        "city": "Toronto",
+        "tier": "Odoo Gold Partner",
+        "contact_email": "info@syncoria.com"
     }
 ]
 
@@ -2224,6 +2289,102 @@ def fetch_technopark_company_directory(max_add: int = 20) -> Dict[str, int]:
 
     return stats
 
+def fetch_infopark_company_directory(max_add: int = 20, max_pages: int = 25) -> Dict[str, int]:
+    """
+    Crawls Infopark Kochi's official paginated company directory (infopark.in/companies?page=N),
+    extracts corporate websites for uncontacted companies, discovers HR/careers emails concurrently,
+    verifies DNS MX records, and queues them into SQLite.
+    """
+    import concurrent.futures
+
+    stats = {"scanned": 0, "added": 0, "skipped": 0}
+    skip_domains = {
+        "infopark.in", "linkedin.com", "facebook.com", "twitter.com", "x.com",
+        "youtube.com", "instagram.com", "google.com", "apple.com", "microsoft.com",
+        "github.com", "whatsapp.com"
+    }
+
+    # Pre-fetch already stored partner domains once for O(1) filtering
+    conn = db.get_connection()
+    cur = conn.cursor()
+    cur.execute("SELECT domain FROM partners WHERE domain IS NOT NULL AND domain != ''")
+    existing_domains = {row[0].lower().strip() for row in cur.fetchall() if row[0]}
+    conn.close()
+
+    candidates = []
+    seen_domains = set(existing_domains)
+
+    for page in range(1, max_pages + 1):
+        if len(candidates) >= max_add * 2:
+            break
+        try:
+            resp = requests.get(f"https://infopark.in/companies?page={page}", headers=HEADERS, timeout=8)
+            if resp.status_code != 200:
+                break
+            soup = BeautifulSoup(resp.text, "html.parser")
+            page_found = 0
+            for a in soup.select("a[href^='http']"):
+                href = a.get("href", "").strip()
+                dom = db.extract_domain(href)
+                if not dom or any(sd in dom for sd in skip_domains):
+                    continue
+                page_found += 1
+                if dom in seen_domains:
+                    continue
+                seen_domains.add(dom)
+                blocked, _ = db.is_recipient_or_domain_blocked("", dom)
+                if blocked:
+                    continue
+                parent = a.parent.parent if a.parent and a.parent.parent else a.parent
+                heading = parent.find(["h3", "h4", "h5", "h2", "strong"]) if parent else None
+                cname = heading.get_text(" ", strip=True) if heading else dom.split(".")[0].title()
+                if len(cname) < 2 or "http" in cname.lower():
+                    cname = dom.split(".")[0].title()
+                candidates.append((cname, href, dom))
+                if len(candidates) >= max_add * 2:
+                    break
+            if page_found == 0:
+                break
+        except Exception as e:
+            print(f"Notice during Infopark directory page {page}: {e}")
+            break
+
+    def _probe(item):
+        cname, site, dom = item
+        emails = email_finder.find_emails_for_website(site, timeout=4, max_paths=4)
+        for em in emails:
+            blocked, _ = db.is_recipient_or_domain_blocked(em, db.extract_domain(em))
+            if blocked:
+                continue
+            valid, _ = email_verifier.verify_email_deliverability(em)
+            if valid:
+                return (cname, site, em)
+        return None
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+        for res in ex.map(_probe, candidates):
+            stats["scanned"] += 1
+            if not res or stats["added"] >= max_add:
+                stats["skipped"] += 1
+                continue
+            cname, site, em = res
+            pid = db.add_partner(
+                company_name=cname,
+                website=site,
+                contact_email=em,
+                country="India",
+                city="Infopark, Kochi, Kerala",
+                partner_tier="Infopark Verified IT Partner (Kerala)",
+                source="infopark_directory"
+            )
+            if pid:
+                db.mark_email_verified(em)
+                stats["added"] += 1
+            else:
+                stats["skipped"] += 1
+
+    return stats
+
 def replenish_leads_if_low(min_threshold: int = 15) -> Dict[str, Any]:
     """
     Checks the uncontacted partner count. If below min_threshold,
@@ -2256,6 +2417,13 @@ def replenish_leads_if_low(min_threshold: int = 15) -> Dict[str, Any]:
         if needed > 0:
             tp_stats = fetch_technopark_company_directory(max_add=max(20, needed))
             stats["added"] += tp_stats.get("added", 0)
+
+        # Replenish from Infopark Kochi 350+ company directory
+        cur_summary = db.get_stats_summary()
+        needed = max(0, min_threshold - cur_summary.get("uncontacted_count", 0))
+        if needed > 0:
+            inf_stats = fetch_infopark_company_directory(max_add=max(20, needed))
+            stats["added"] += inf_stats.get("added", 0)
 
         # Fallback: crawl live Odoo partner directory for key regions
         cur_summary = db.get_stats_summary()

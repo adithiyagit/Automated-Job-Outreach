@@ -81,10 +81,17 @@ class AutonomousDaemon:
                 "pid": self._pid,
                 "activity_logs": self._activity_logs[-MAX_ACTIVITY_LOGS:]
             }
-            tmp_path = STATE_FILE.with_suffix(".tmp")
+            tmp_path = STATE_FILE.with_suffix(f".{os.getpid()}.tmp")
             with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(payload, f, indent=2)
-            os.replace(tmp_path, STATE_FILE)
+            for attempt in range(4):
+                try:
+                    os.replace(tmp_path, STATE_FILE)
+                    break
+                except PermissionError:
+                    if attempt == 3:
+                        raise
+                    time.sleep(0.05)
         except Exception as e:
             print(f"Error saving daemon state: {e}")
 
