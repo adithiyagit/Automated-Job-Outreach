@@ -9,6 +9,7 @@ class TestVerifierAndTimezone(unittest.TestCase):
         self.assertIsNone(email_finder.clean_email("aos@2.3.1"))
         self.assertIsNone(email_finder.clean_email("bootstrap@5.3.3"))
         self.assertIsNone(email_finder.clean_email("info@infopark.in"))
+        self.assertEqual(email_finder.clean_email("u003esales@acube.co"), "sales@acube.co")
         self.assertEqual(email_finder.clean_email("careers@2basetechnologies.com"), "careers@2basetechnologies.com")
 
     def test_extract_bounced_emails_handles_postmaster_and_multipart_tld(self):

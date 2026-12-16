@@ -50,6 +50,8 @@ HEADERS = {
 def clean_email(email_str: str) -> Optional[str]:
     """Validates and cleans an extracted email string."""
     email = email_str.lower().strip()
+    # Strip JSON-escaped '>'/'<' or quoted-printable '=' artifacts (e.g. u003esales@..., u003c..., 3d...)
+    email = re.sub(r'^(?:u003[ce]|x3[ce]|20|3d)+', '', email)
     # Check if ends with file extension
     if any(email.endswith(ext) for ext in IGNORE_EXTENSIONS):
         return None
