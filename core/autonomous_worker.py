@@ -117,6 +117,34 @@ class AutonomousDaemon:
     def is_local_thread_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
+    @staticmethod
+    def _is_pid_alive(pid: int) -> bool:
+        if pid <= 0:
+            return False
+        if os.name == "nt":
+            try:
+                import ctypes
+                kernel32 = ctypes.windll.kernel32
+                PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+                STILL_ACTIVE = 259
+                handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+                if not handle:
+                    return False
+                try:
+                    exit_code = ctypes.c_ulong()
+                    if kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                        return exit_code.value == STILL_ACTIVE
+                    return False
+                finally:
+                    kernel32.CloseHandle(handle)
+            except Exception:
+                return False
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+
     def is_external_daemon_alive(self, max_age_seconds: int = 120) -> bool:
         if not STATE_FILE.exists():
             return False
@@ -127,7 +155,7 @@ class AutonomousDaemon:
                 return False
             hb = float(data.get("heartbeat_ts", 0.0) or 0.0)
             pid = int(data.get("pid", 0) or 0)
-            return pid != os.getpid() and (time.time() - hb) < max_age_seconds
+            return pid != os.getpid() and (time.time() - hb) < max_age_seconds and self._is_pid_alive(pid)
         except Exception:
             return False
 

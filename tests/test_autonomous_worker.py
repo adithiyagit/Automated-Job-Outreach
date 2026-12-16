@@ -6,6 +6,15 @@ import time
 from core import autonomous_worker
 
 class TestAutonomousDaemon(unittest.TestCase):
+    def setUp(self):
+        self._state_backup = None
+        if autonomous_worker.STATE_FILE.exists():
+            self._state_backup = autonomous_worker.STATE_FILE.read_text(encoding="utf-8")
+
+    def tearDown(self):
+        if self._state_backup is not None:
+            autonomous_worker.STATE_FILE.write_text(self._state_backup, encoding="utf-8")
+
     def test_daemon_instance(self):
         daemon = autonomous_worker.get_daemon()
         self.assertIsNotNone(daemon)
